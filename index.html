@@ -27,7 +27,13 @@ canvas{display:block}
 <script src="https://registry.npmmirror.com/three/0.160.0/files/build/three.min.js"></script>
 <script>
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0c1020);
+const skyGeo = new THREE.SphereGeometry(1000, 32, 32);
+const skyMat = new THREE.MeshBasicMaterial({
+  color: 0x87ceeb,
+  side: THREE.BackSide
+});
+const sky = new THREE.Mesh(skyGeo, skyMat);
+scene.add(sky);
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

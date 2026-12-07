@@ -1656,11 +1656,16 @@ function animate() {
     const ex = lx / (S * 2.05), ey = dy / (S * 0.6), ez = lz / (S * 0.92);
     const inside = ex * ex + ey * ey + ez * ez < 0.8;   // 真正钻进云团内部才淡出
     let target = inside ? 0.06 : 1;
-    if (state.camMode === 2) target = 0;                 // 俯视地图视角：云完全不显示，避免糊住地面
+    let dim = false;
+    if (state.camMode === 2) { target = 0.16; dim = true; }  // 俯视视角：云虚化压暗，只留淡薄轮廓，不做高亮白云
     const ease = state.camMode === 2 ? 1 : Math.min(1, dt * 7);
     c.userData.fade += (target - c.userData.fade) * ease;
     const f = c.userData.fade;
-    c.userData.mats.forEach(m => { m.opacity = f; });
+    c.userData.mats.forEach(m => {
+      m.opacity = f;
+      if (dim) { m.color.setHex(0x8d7f88); m.emissive.setHex(0x241f22); }
+      else { m.color.setHex(0xffffff); m.emissive.setHex(0x69585f); }
+    });
   });
 
   if (state.started) {

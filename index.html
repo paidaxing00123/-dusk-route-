@@ -24,6 +24,7 @@ canvas{display:block}
 <div>最高速度：0 kt</div>
 </div>
 <div id="tip">H 帮助 | 空格 切视角 | 左键按住 加速 / 单击 桶滚 | W/S 调速</div>
+  <div id="startHint" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.7);padding:20px 40px;font-size:20px;border-radius:8px;z-index:20;cursor:pointer">点击开始飞行</div>
 <script src="https://registry.npmmirror.com/three/0.160.0/files/build/three.min.js"></script>
 <script>
 const scene = new THREE.Scene();
@@ -177,7 +178,11 @@ function animate(){
   document.querySelector("#stat > div:nth-child(1)").innerText = "飞行时长：" + elapsed + " s";
   document.querySelector("#stat > div:nth-child(2)").innerText = "最高速度：" + stat.maxSpeed.toFixed(0) + " kt";
 }
-animate();
+document.getElementById("startHint").onclick = () => {
+  document.getElementById("startHint").style.display = "none";
+  stat.startTime = Date.now();
+};
+  animate();
 </script>
 </body>
 </html>

@@ -347,22 +347,22 @@ function mergeGeos(list) {
   return out;
 }
 function buildTreeGeos() {
-  return [0x3f7a4e, 0x5d8b4a, 0x4a6f52, 0xb87e3a].map(crownCol => {
-    const trunk = new THREE.CylinderGeometry(0.15, 0.22, 1.15, 5).toNonIndexed();
-    trunk.translate(0, 0.575, 0);
+  // 参考帧里的树是深色小尖锥（俯视下就是一小道深色短杠），不是大绿球
+  return [0x2c3a30, 0x33443a, 0x26302a, 0x3a4a34].map(crownCol => {
+    const trunk = new THREE.CylinderGeometry(0.10, 0.14, 0.55, 5).toNonIndexed();
+    trunk.translate(0, 0.275, 0);
     trunk.computeVertexNormals();
-    colorizeGeo(trunk, 0x6b4a34);
+    colorizeGeo(trunk, 0x3a2a22);
 
-    const crown = new THREE.SphereGeometry(1.25, 6, 4).toNonIndexed();
-    crown.scale(1, 0.92, 1);
-    crown.translate(0, 1.8, 0);
+    const crown = new THREE.ConeGeometry(0.62, 1.35, 6).toNonIndexed();
+    crown.translate(0, 1.15, 0);
     crown.computeVertexNormals();
     colorizeGeo(crown, crownCol);
 
-    const crown2 = new THREE.SphereGeometry(0.78, 5, 3).toNonIndexed();
-    crown2.translate(0.45, 2.5, 0.2);
+    const crown2 = new THREE.ConeGeometry(0.42, 1.05, 6).toNonIndexed();
+    crown2.translate(0, 1.95, 0);
     crown2.computeVertexNormals();
-    colorizeGeo(crown2, new THREE.Color(crownCol).clone().lerp(new THREE.Color(0xffffff), 0.12).getHex());
+    colorizeGeo(crown2, new THREE.Color(crownCol).clone().lerp(new THREE.Color(0xffffff), 0.08).getHex());
 
     return mergeGeos([trunk, crown, crown2]);
   });
@@ -411,75 +411,126 @@ function makeTree(x, z, ground, s) {
 
 // ---------- 程序化地形网格（顶点色） ----------
 function buildTerrain() {
-  const SIZE = 2400, SEG = 260;
+  const SIZE = 2400, SEG = 400;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
-  const colors = [];
-
-  const deepSea = new THREE.Color(0x2a6b84), sea = new THREE.Color(0x4a95ad),
-        seaLight = new THREE.Color(0x7dbec9),
-        shore = new THREE.Color(0xe9d6a6), foam = new THREE.Color(0xf5f1e8),
-        brick = new THREE.Color(0xbc6e4e), ochre = new THREE.Color(0xd2935f),
-        moss = new THREE.Color(0x73874f), mossDeep = new THREE.Color(0x556844),
-        earth = new THREE.Color(0x8f6649),
-        rock = new THREE.Color(0x9a8ba4), rockLight = new THREE.Color(0xb6a9c0),
-        snow = new THREE.Color(0xf3eee6);
 
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const h = terrainH(x, z);
-    pos.setY(i, h);
-
-    // 坡度（用于岩壁更亮、平地更柔和）
-    const dx = terrainH(x + 5, z) - terrainH(x - 5, z);
-    const dz = terrainH(x, z + 5) - terrainH(x, z - 5);
-    const slope = Math.min(1.6, Math.sqrt(dx * dx + dz * dz) / 10);
-
-    const n1 = Math.sin(x * 0.021 + 3) * Math.cos(z * 0.019);
-    const n2 = Math.sin(x * 0.008) * Math.sin(z * 0.011 + 2);
-    const n3 = Math.sin(x * 0.047 - 1.1) * Math.sin(z * 0.039 + 0.4);
-
-    // 分形噪声：大尺度植被带 / 中尺度斑驳
-    const fA = fbm(x * 0.0075 + 12.3, z * 0.0075 - 7.1, 3);
-    const fB = fbm(x * 0.028 - 5.0, z * 0.028 + 9.0, 3);
-
-    let col;
-    if (h < -4.5) col = deepSea;
-    else if (h < -2.2) col = deepSea.clone().lerp(sea, 0.55 + n1 * 0.3);
-    else if (h < -0.6) col = sea.clone().lerp(seaLight, 0.4 + n3 * 0.25);
-    else if (h < 1.2) col = n2 > 0.55 ? foam : shore;
-    else if (h < 3.0) col = shore.clone().lerp(ochre, (h - 1.2) / 1.8);
-    else {
-      // 陆地：主体干净沙赭色，苔绿只留零星斑块，坡地点缀淡紫岩层
-      const warm = ochre.clone().lerp(brick, 0.16 + fB * 0.16);
-      const green = mossDeep.clone().lerp(moss, 0.35 + fA * 0.30);
-      const greenMix = THREE.MathUtils.smoothstep(fA * 0.62 + fB * 0.26 + 0.58, 0.55, 1.0);
-      const lowGreen = 1 - THREE.MathUtils.smoothstep(h, 6, 22);
-      col = warm.clone().lerp(green, Math.min(0.42, greenMix * 0.34 + lowGreen * 0.12));
-      // 中低坡地零星淡紫岩斑
-      const patchRock = THREE.MathUtils.smoothstep(fB * 0.55 + fA * 0.30, 0.52, 0.86);
-      col.lerp(rock, patchRock * 0.35 * THREE.MathUtils.smoothstep(h, 2.5, 12));
-      // 高处转向岩层
-      col.lerp(rock, THREE.MathUtils.smoothstep(h, 30, 50) * 0.70);
-      col.lerp(rockLight, THREE.MathUtils.smoothstep(h, 46, 62) * 0.75);
-      // 雪线：海拔够高、坡度够缓才积雪，陡壁保留裸岩
-      const snowH = THREE.MathUtils.smoothstep(h, 56, 74);
-      const snowFlat = 1 - THREE.MathUtils.smoothstep(slope, 0.55, 1.15) * 0.92;
-      col.lerp(snow, snowH * snowFlat);
-    }
-
-    // 陡坡露出岩壁
-    if (h > 3 && slope > 0.45) col = col.clone().lerp(rock, Math.min(0.75, (slope - 0.45) * 0.9));
-    // 碎石斑驳：细噪声让地表不那么平
-    const gravel = fbm(x * 0.16, z * 0.16, 2);
-    if (gravel > 0.36 && h > 14) col = col.clone().lerp(rockLight, Math.min(0.18, (gravel - 0.36) * 0.45));
-    // 细微亮度起伏，避免大色块死板
-    col = col.clone().multiplyScalar(0.96 + fB * 0.05);
-    colors.push(col.r, col.g, col.b);
+    pos.setY(i, terrainH(pos.getX(i), pos.getZ(i)));
   }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const terrainMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  geo.computeVertexNormals();
+
+  // 陆地色块在片元着色器里按世界坐标噪声硬阈值取色：边界是圆滑曲线、远近都清晰，
+  // 不再受三角面大小限制（逐面/逐顶点取色都会露出方块或糊成渐变）
+  const landMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uSky:      { value: new THREE.Color(0xd8c4d8) },
+      uGround:   { value: new THREE.Color(0x7a5a44) },
+      uSun:      { value: new THREE.Color(0xffd9a0) },
+      uSunDir:   { value: new THREE.Vector3(-160, 200, -100).normalize() },
+      uFogColor: { value: scene.fog.color },
+      uFogNear:  { value: scene.fog.near },
+      uFogFar:   { value: scene.fog.far },
+      uDeepSea:  { value: new THREE.Color(0x1d4f63) },
+      uSea:      { value: new THREE.Color(0x2c7388) },
+      uSeaLight: { value: new THREE.Color(0x4f9aa6) },
+      uFoam:     { value: new THREE.Color(0xf0e8d8) },
+      uSand:     { value: new THREE.Color(0xc9b48c) },
+      uWetSand:  { value: new THREE.Color(0x9c7c60) },
+      // 参考帧取样：深砖红打底 + 明确的卡其/橄榄斑 + 少量淡紫灰
+      uBrickA:   { value: new THREE.Color(0x7c4040) },
+      uBrickB:   { value: new THREE.Color(0x8e4c44) },
+      uKhakiA:   { value: new THREE.Color(0x8c7c5c) },
+      uKhakiB:   { value: new THREE.Color(0x8c8a5c) },
+      uLavender: { value: new THREE.Color(0x7c7c8c) },
+      uSnow:     { value: new THREE.Color(0xf3eee6) },
+      uDash:     { value: new THREE.Color(0x2c3a30) },
+      uDot:      { value: new THREE.Color(0xb87448) }
+    },
+    vertexShader: `
+      varying vec3 vWorld;
+      varying vec3 vNrm;
+      varying float vFogDepth;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        vNrm = normalize(mat3(modelMatrix) * normal);
+        vec4 mv = viewMatrix * wp;
+        vFogDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      precision highp float;
+      varying vec3 vWorld;
+      varying vec3 vNrm;
+      varying float vFogDepth;
+      uniform vec3 uSky, uGround, uSun, uSunDir, uFogColor;
+      uniform float uFogNear, uFogFar;
+      uniform vec3 uDeepSea, uSea, uSeaLight, uFoam, uSand, uWetSand;
+      uniform vec3 uBrickA, uBrickB, uKhakiA, uKhakiB, uLavender, uSnow, uDash, uDot;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 3; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+        return s / 0.875;   // 0 ~ 1
+      }
+      // 细碎点：cell 为格距，prob 为出现概率，r 为半径（格单位），asp 为沿 z 拉长倍数
+      float speck(vec2 p, float cell, float prob, float r, float asp) {
+        vec2 g = p / cell;
+        vec2 id = floor(g);
+        vec2 f = fract(g) - 0.5;
+        vec2 off = (vec2(hash(id + 7.13), hash(id + 3.71)) - 0.5) * 0.80;
+        vec2 q = (f - off) * vec2(1.0, asp);
+        float rr = r * (0.55 + 0.9 * hash(id + 11.9));
+        return step(1.0 - prob, hash(id)) * step(length(q), rr);
+      }
+
+      void main() {
+        float h = vWorld.y;
+        vec3 col;
+        if (h < -4.5) col = uDeepSea;
+        else if (h < -1.2) col = uSea;
+        else if (h < -0.08) col = uSeaLight;
+        else if (h < 0.14) col = uFoam;         // 岸线亮白浪花细线
+        else if (h < 0.40) col = uSand;         // 很窄的浅沙线
+        else if (h < 0.80) col = uWetSand;
+        else {
+          float m  = fbm(vWorld.xz * 0.0080 + vec2(3.1, 8.7));    // 大尺度明暗斑
+          float v  = fbm(vWorld.xz * 0.0300 + vec2(12.3, -7.1));  // 主色块（卡其斑），尺度按参考帧对齐
+          float v2 = fbm(vWorld.xz * 0.0340 + vec2(-5.0, 9.0));   // 次级纹理
+          vec3 brick = mix(uBrickA, uBrickB, smoothstep(0.30, 0.56, m));
+          vec3 khaki = mix(uKhakiA, uKhakiB, smoothstep(0.40, 0.60, v2));
+          if (h > 56.0 && vNrm.y > 0.62) col = uSnow;
+          else if (h > 36.0) col = uLavender;
+          else {
+            col = mix(brick, khaki, smoothstep(0.585, 0.635, v));   // 卡其斑边缘略柔
+            col = mix(col, uLavender, smoothstep(0.735, 0.775, v2) * 0.85);
+          }
+          // 陆地表面的细碎点：深色小树点 + 浅橙小点（远处按距离放大并淡出，避免闪烁）
+          float lod = 1.0 + vFogDepth / 110.0;
+          float fade = 1.0 - smoothstep(420.0, 820.0, vFogDepth);
+          if (fade > 0.0) {
+            float d1 = speck(vWorld.xz, 2.2 * lod, 0.32, 0.078, 2.2);
+            float d2 = speck(vWorld.xz + 31.7, 3.6 * lod, 0.34, 0.060, 1.0);
+            col = mix(col, uDot, d2 * fade * 0.85);
+            col = mix(col, uDash, d1 * fade);
+          }
+        }
+        vec3 n = normalize(vNrm);
+        vec3 lit = col * (mix(uGround, uSky, 0.5 + 0.5 * n.y) + uSun * 0.35 * max(dot(n, uSunDir), 0.0));
+        float fogF = smoothstep(uFogNear, uFogFar, vFogDepth);
+        gl_FragColor = vec4(mix(lit, uFogColor, fogF), 1.0);
+      }`
+  });
+  const terrainMesh = new THREE.Mesh(geo, landMat);
   scene.add(terrainMesh);
 
   // 陆地散树（圆冠）：海拔越高越稀，雪线以上不长树
@@ -498,7 +549,7 @@ function buildTerrain() {
       const dx = terrainH(x + 5, z) - terrainH(x - 5, z);
       const dz = terrainH(x, z + 5) - terrainH(x, z - 5);
       if (Math.sqrt(dx * dx + dz * dz) / 10 > 0.55) continue;
-      makeTree(x, z, h - 0.9, 1.7 + Math.random() * 2.0);
+      makeTree(x, z, h - 0.3, 0.9 + Math.random() * 0.8);
     }
   }
 
@@ -599,8 +650,8 @@ function buildTerrain() {
   }
 
   // ---------- 分层低多边形山体：主峰 + 侧峰 + 林线 ----------
-  const rockCol = new THREE.Color(0xa89eb8);
-  const snowCol = new THREE.Color(0xeee8f0);
+  const rockCol = new THREE.Color(0xa79db8);
+  const snowCol = new THREE.Color(0xe4dde6);
 
   function peakGeo(baseR, height, seed, radial, hseg) {
     const g = new THREE.CylinderGeometry(baseR * 0.02, baseR, height, radial, hseg, false);
@@ -621,7 +672,7 @@ function buildTerrain() {
       const k = 1 + (ridge + strata) * apex;
       // 山脚外扩成缓坡裙边，让锥体扎进陆地而不是硬边扣在沙地上
       const skirt = 1 - THREE.MathUtils.smoothstep(t, 0.0, 0.22);
-      const flare = 1 + skirt * 0.34;
+      const flare = 1 + skirt * 0.20;
       p.setX(i, px * k * flare);
       p.setZ(i, pz * k * flare);
       p.setY(i, py - skirt * height * 0.08);
@@ -630,7 +681,25 @@ function buildTerrain() {
   }
 
   function makeMountain(x, z, baseR, height, baseCol, treeCount, snowy) {
-    const ground = terrainH(x, z);
+    // 落点校验：中心与四周一圈都必须在陆地上，否则整座山会骑在海岸线上、裙边铺进海里
+    const landOk = (px, pz) => {
+      if (Math.hypot(px, pz) < 620) return false;          // 离出生点远一点，避免起飞就贴脸
+      if (terrainH(px, pz) < 2.0) return false;
+      for (let a = 0; a < 8; a++) {
+        const ang = a * Math.PI / 4;
+        if (terrainH(px + Math.cos(ang) * baseR * 1.25, pz + Math.sin(ang) * baseR * 1.25) < 1.5) return false;
+      }
+      return true;
+    };
+    let ground = terrainH(x, z);
+    if (!landOk(x, z)) {
+      let found = false;
+      for (let k = 1; k <= 14 && !found; k++) {
+        const nx = x + k * 40;
+        if (landOk(nx, z)) { x = nx; ground = terrainH(x, z); found = true; }
+      }
+      if (!found) return;
+    }
     // 山体基部在海里、或本身是雪峰时，山脚不挂林带
     if (ground < 1.5 || snowy) treeCount = 0;
     const seed = Math.random() * 10;
@@ -645,18 +714,19 @@ function buildTerrain() {
       const p = g.attributes.position;
       const cols = [];
       const cBase = new THREE.Color(baseCol);
-      const cLand = new THREE.Color(0xd2935f);
-      const cRust = new THREE.Color(0xbc6e4e);
-      const cOlive = new THREE.Color(0x6b7a48);
+      const cLand = new THREE.Color(0x7d5146);
+      const cRust = new THREE.Color(0x70503f);
+      const cOlive = new THREE.Color(0x7b7350);
       for (let i = 0; i < p.count; i++) {
         const t = Math.max(0, Math.min(1, p.getY(i) / ht));
         const patch = noise2(p.getX(i) * 0.05 + seed, p.getZ(i) * 0.05 - seed);
         const cFoot = cRust.clone().lerp(cOlive, THREE.MathUtils.smoothstep(patch, 0.35, 0.75));
         let c;
-        if (t < 0.18) c = cLand.clone().lerp(cFoot, t / 0.18);
-        else if (t < 0.45) c = cFoot.clone().lerp(cBase, (t - 0.18) / 0.27);
-        else c = cBase.clone().lerp(rockCol, THREE.MathUtils.smoothstep(t, 0.45, 0.70));
-        if (snowy) c.lerp(snowCol, THREE.MathUtils.smoothstep(t, 0.55, 0.85) * 0.95);
+        // 山脚用和陆地一致的砖红/卡其色带，向上逐级过渡到淡紫岩层，避免雪顶直接压在陆地上
+        if (t < 0.26) c = cLand.clone().lerp(cFoot, t / 0.26);
+        else if (t < 0.48) c = cFoot.clone().lerp(cBase, (t - 0.26) / 0.22);
+        else c = cBase.clone().lerp(rockCol, THREE.MathUtils.smoothstep(t, 0.48, 0.68));
+        if (snowy) c.lerp(snowCol, THREE.MathUtils.smoothstep(t, 0.62, 0.88) * 0.85);
         c.multiplyScalar(0.93 + noise2(p.getX(i) * 0.06 + seed, p.getZ(i) * 0.06) * 0.08);
         cols.push(c.r, c.g, c.b);
       }
@@ -715,24 +785,24 @@ function buildTerrain() {
     }
   }
 
-  const palette = [0xa89ebd, 0xb5abc6, 0x9e95b2, 0x968daa];
+  const palette = [0xa79db8, 0xb0a6c0, 0x9c93ae, 0x938aa6];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
-    const r = 520 + Math.random() * 80;
+    const r = 430 + Math.random() * 60;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.8,
-      440, 2, 130, 156, palette[i % palette.length], true, 40);
+      520, 2, 150, 190, palette[i % palette.length], true, 40);
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.random() * 0.5;
-    const r = 820 + Math.random() * 90;
+    const r = 640 + Math.random() * 80;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.9,
-      540, 3, 125, 182, palette[(i + 1) % palette.length], true, 18);
+      620, 3, 165, 230, palette[(i + 1) % palette.length], true, 18);
   }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.random() * 0.4;
-    const r = 1100 + Math.random() * 160;
+    const r = 880 + Math.random() * 120;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 1.1,
-      640, 4, 140, 214, 0x9a91ad, true, 0);
+      720, 4, 180, 270, 0x9c93ae, true, 0);
   }
 }
 buildTerrain();
@@ -751,26 +821,28 @@ function makeCloudPuff(seed, tone) {
     p.setXYZ(i, vx * n, vy * n, vz * n);
   }
   g.computeVertexNormals();
-  const cBot = new THREE.Color(0xbaa3b2);   // 背光底面：粉紫
-  const cMid = new THREE.Color(0xf2e1dc);   // 云身：暖白
-  const cTop = new THREE.Color(0xffffff);   // 迎光顶面：亮白
+  // 对齐参考视频：奶油杏色平涂，底面紫色阴影，色阶分明（硬边分带而不是渐变）
+  const cBot = new THREE.Color(0xa892b8);   // 背光底面：薰衣草紫
+  const cMid = new THREE.Color(0xf0cfae);   // 云身：杏色
+  const cTop = new THREE.Color(0xfbeed6);   // 迎光顶面：奶油色
   const col = new THREE.Color();
   const arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const t = THREE.MathUtils.clamp((p.getY(i) + 0.30) / 1.02, 0, 1);
-    col.copy(cBot).lerp(cMid, Math.min(1, t * 1.4));
-    if (t > 0.60) col.lerp(cTop, (t - 0.60) / 0.40);
+    if (t < 0.26) col.copy(cBot);
+    else if (t < 0.52) col.copy(cMid);
+    else col.copy(cTop);
     // 逐顶点细色差，模拟像素颗粒
-    const v = 0.955 + noise2(p.getX(i) * 3.1 + seed, p.getZ(i) * 3.1) * 0.085;
+    const v = 0.965 + noise2(p.getX(i) * 3.1 + seed, p.getZ(i) * 3.1) * 0.06;
     col.multiplyScalar(v * tone);
     arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return g;
 }
-const puffBright = makeCloudPuff(1.7, 1.06);
-const puffMid    = makeCloudPuff(5.2, 0.96);
-const puffDark   = makeCloudPuff(9.4, 0.88);
+const puffBright = makeCloudPuff(1.7, 1.04);
+const puffMid    = makeCloudPuff(5.2, 0.97);
+const puffDark   = makeCloudPuff(9.4, 0.90);
 
 function puffAt(src, sxx, syy, szz, dx, dy, dz) {
   const g = src.clone();
@@ -826,7 +898,7 @@ function makeCloud(x, y, z, s, kind) {
   }
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true, transparent: true, opacity: 1,
-    depthWrite: true, emissive: 0x69585f, flatShading: true
+    depthWrite: true, emissive: 0x5c4a52, flatShading: true
   });
   const mesh = new THREE.Mesh(mergeGeos(parts), mat);
   const g = new THREE.Group();
@@ -873,8 +945,10 @@ cloudPlan.forEach(pl => {
   for (let i = 0; i < pl.n; i++) {
     const y = pl.yMin + Math.random() * (pl.yMax - pl.yMin);
     const s = pl.sMin + Math.random() * (pl.sMax - pl.sMin);
-    makeCloud((Math.random() - 0.5) * pl.span, y, (Math.random() - 0.5) * pl.span * 0.9,
-      s, pl.thin ? 'thin' : (pl.wide ? 'wide' : null));
+    const cx = (Math.random() - 0.5) * pl.span, cz = (Math.random() - 0.5) * pl.span * 0.9;
+    // 低云不放在出生点附近，否则一起飞就糊在云里
+    if (pl.yMin < 60 && Math.hypot(cx, cz) < 260) continue;
+    makeCloud(cx, y, cz, s, pl.thin ? 'thin' : (pl.wide ? 'wide' : null));
   }
 });
 
@@ -1521,9 +1595,9 @@ let waterMat = null;
     uniforms: {
       uTime:     { value: 0 },
       uSunDir:   { value: new THREE.Vector3(-0.62, 0.55, -0.40).normalize() },
-      uDeep:     { value: new THREE.Color(0x1c5268) },
-      uMid:      { value: new THREE.Color(0x2f8299) },
-      uShallow:  { value: new THREE.Color(0x63b4bf) },
+      uDeep:     { value: new THREE.Color(0x16465a) },
+      uMid:      { value: new THREE.Color(0x256f87) },
+      uShallow:  { value: new THREE.Color(0x4f9cab) },
       uSky:      { value: new THREE.Color(0xf6c3a2) },
       uSun:      { value: new THREE.Color(0xffe0b0) },
       uFogColor: { value: new THREE.Color(0xd09a92) },
@@ -1592,19 +1666,19 @@ let waterMat = null;
         float spark = sin(vWorld.x * 0.9 + uTime * 1.7) * sin(vWorld.z * 0.8 - uTime * 1.3);
         col += uSun * max(0.0, spark) * 0.06 * (0.4 + fres);
 
-        // 横向波纹短线：细长的小横杠，随浪缓慢平移
-        float cellY = vWorld.z * 0.85;
+        // 横向波纹短线：细长的小横杠，随浪缓慢平移（对齐参考视频的密集白波纹）
+        float cellY = vWorld.z * 1.15;
         float rowN = floor(cellY);
         float fracY = fract(cellY);
         float offX = fract(sin(rowN * 12.9898) * 43758.5453) * 1.6;
-        float cellX = vWorld.x * 0.30 + offX + uTime * 0.03 + sin(rowN * 3.1) * 0.25;
+        float cellX = vWorld.x * 0.42 + offX + uTime * 0.03 + sin(rowN * 3.1) * 0.25;
         float fx = fract(cellX);
         float dash = smoothstep(0.08, 0.22, fx) * (1.0 - smoothstep(0.40, 0.56, fx));
         dash *= smoothstep(0.38, 0.46, fracY) * (1.0 - smoothstep(0.54, 0.64, fracY));
         // 远处淡出，避免小横杠闪烁
         float wDist = length(vWorld.xz - cameraPosition.xz);
-        dash *= 1.0 - smoothstep(300.0, 700.0, wDist);
-        col = mix(col, vec3(0.80, 0.91, 0.93), dash * 0.38);
+        dash *= 1.0 - smoothstep(320.0, 760.0, wDist);
+        col = mix(col, vec3(0.88, 0.95, 0.96), dash * 0.55);
 
         // 距离雾，和大场景保持一致
         float d = length(cameraPosition - vWorld);
@@ -1656,7 +1730,7 @@ function animate() {
     c.userData.mats.forEach(m => {
       m.opacity = f;
       if (dim) { m.color.setHex(0x8d7f88); m.emissive.setHex(0x241f22); }
-      else { m.color.setHex(0xffffff); m.emissive.setHex(0x69585f); }
+      else { m.color.setHex(0xffffff); m.emissive.setHex(0x5c4a52); }
     });
   });
 

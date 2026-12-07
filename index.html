@@ -6,183 +6,238 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{overflow:hidden;background:#000;color:#fff;font-family:system-ui}
-#hud{position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.6);padding:8px;font-size:13px;z-index:10}
-#stat{position:absolute;top:10px;right:10px;background:rgba(0,0,0,0.6);padding:8px;font-size:13px;z-index:10}
-#tip{position:absolute;bottom:8px;left:8px;font-size:12px;opacity:0.7}
+#hud{position:absolute;top:12px;left:12px;background:rgba(0,0,0,0.55);padding:10px;font-size:14px;z-index:10}
+#stat{position:absolute;top:12px;right:12px;background:rgba(0,0,0,0.55);padding:10px;font-size:14px;z-index:10}
+#tip{position:absolute;bottom:10px;left:10px;font-size:13px;opacity:0.75;z-index:10}
+#startHint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.75);padding:24px 48px;font-size:22px;border-radius:10px;z-index:20;cursor:pointer}
 canvas{display:block}
 </style>
 </head>
 <body>
 <div id="hud">
 <div>视角：追尾</div>
-<div>SPD: 0 kt</div>
-<div>ALT: 0 m</div>
-<div>HDG: 0 °</div>
+<div>速度：0 kt</div>
+<div>高度：0 m</div>
+<div>航向：0°</div>
 </div>
 <div id="stat">
 <div>飞行时长：0 s</div>
 <div>最高速度：0 kt</div>
 </div>
-<div id="tip">H 帮助 | 空格 切视角 | 左键按住 加速 / 单击 桶滚 | W/S 调速</div>
-  <div id="startHint" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.7);padding:20px 40px;font-size:20px;border-radius:8px;z-index:20;cursor:pointer">点击开始飞行</div>
-<script src="https://registry.npmmirror.com/three/0.160.0/files/build/three.min.js"></script>
+<div id="tip">空格切换视角 | W/S 调速 | 鼠标控制俯仰转向 | 左键增压加速 | 双击左键桶滚</div>
+<div id="startHint">点击开始飞行</div>
+
+<script src="./three.min.js"></script>
 <script>
-const scene = new THREE.Scene();
-const skyGeo = new THREE.SphereGeometry(1000, 32, 32);
-const skyMat = new THREE.MeshBasicMaterial({
-  color: 0x87ceeb,
-  side: THREE.BackSide
-});
-const sky = new THREE.Mesh(skyGeo, skyMat);
-scene.add(sky);
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-document.body.appendChild(renderer.domElement);
-const cameras = [];
-const camFollow = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 5000);
-cameras.push(camFollow);
-const camCockpit = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 5000);
-cameras.push(camCockpit);
-const camTop = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 5000);
-cameras.push(camTop);
-let camIndex = 0;
-const camNameList = ["追尾", "座舱", "俯视"];
-const ambient = new THREE.AmbientLight(0xffffff, 0.6);
-scene.add(ambient);
-const dirLight = new THREE.DirectionalLight(0xfff8dd, 0.9);
-dirLight.position.set(120, 200, 80);
-scene.add(dirLight);
-const planeGeo = new THREE.ConeGeometry(1, 4, 8);
-const planeMat = new THREE.MeshStandardMaterial({
-  color: 0x4488ff,
-  metalness: 0.4,
-  roughness: 0.6,
-  emissive: 0x112244,
-  emissiveIntensity: 0.2
-});
-const plane = new THREE.Mesh(planeGeo, planeMat);
-plane.rotation.x = Math.PI / 2;
-scene.add(plane);
-const groundGeo = new THREE.PlaneGeometry(2000,2000,64,64);
-const positions = groundGeo.attributes.position.array;
-for(let i = 0; i < positions.length; i += 3){
-  const x = positions[i];
-  const z = positions[i + 2];
-  positions[i + 1] = Math.sin(x * 0.015) * Math.cos(z * 0.015) * 12;
+// 简易后处理着色器（胶片雾感）
+const postVertex = `
+varying vec2 vUv;
+void main(){
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
 }
-groundGeo.computeVertexNormals();
-const groundMat = new THREE.MeshStandardMaterial({color:0x224422});
-const ground = new THREE.Mesh(groundGeo, groundMat);
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -80;
-scene.add(ground);
-const cloudGroup = new THREE.Group();
-for(let i=0;i<20;i++){
-  const cGeo = new THREE.SphereGeometry(12+Math.random()*18, 8,6);
-  const cMat = new THREE.MeshStandardMaterial({color:0xffffff, transparent:true, opacity:0.6});
-  const cloud = new THREE.Mesh(cGeo, cMat);
-  cloud.position.set(
-    (Math.random()-0.5)*1200,
-    40 + Math.random()*80,
-    (Math.random()-0.5)*1200
-  );
-  cloudGroup.add(cloud);
+`;
+const postFragment = `
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+void main(){
+  vec4 col = texture2D(tDiffuse, vUv);
+  float fog = 1.0 - smoothstep(0.0, 0.95, length(vUv - 0.5));
+  col.rgb = mix(col.rgb, vec3(0.55,0.65,0.8), fog * 0.35);
+  gl_FragColor = col;
 }
-scene.add(cloudGroup);
+`;
+
+let scene, camera, renderer, composer;
+let plane, ground, sky, clouds = [];
 const state = {
   speed: 30,
   baseSpeed: 30,
   boost: false,
   roll: 0,
-  yaw: 0,
   pitch: 0,
-  pos: new THREE.Vector3(0, 20, 0),
-  heading: 0
-};
-const stat = {
-  startTime: Date.now(),
+  yaw: 0,
+  pos: new THREE.Vector3(0, 30, 0),
+  startTime: null,
   maxSpeed: 0
 };
+const camModes = ["追尾", "座舱", "俯视"];
+let camIdx = 0;
 const keys = {};
 let mouseX = 0, mouseY = 0;
-let clickTimer = 0;
-window.addEventListener("keydown",e=>{
-  keys[e.key.toLowerCase()] = true;
-  if(e.key === " "){
-    camIndex = (camIndex + 1) % cameras.length;
-    document.querySelector("#hud > div:first-child").innerText = "视角：" + camNameList[camIndex];
-  }
-});
-window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
-window.addEventListener("mousemove",e=>{
-  mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
-  mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
-});
-window.addEventListener("mousedown",()=>{
-  const now = Date.now();
-  if(now - clickTimer < 250){
-    state.roll += 1.2;
-  }else{
-    state.boost = true;
-  }
-  clickTimer = now;
-});
-window.addEventListener("mouseup",()=>state.boost=false);
-window.addEventListener("resize",()=>{
-  cameras.forEach(cam=>{
-    cam.aspect = window.innerWidth / window.innerHeight;
-    cam.updateProjectionMatrix();
-  })
+
+function init(){
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x88aacc, 120, 800);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+  renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
-function updateCamera(){
-  const cam = cameras[camIndex];
-  if(camIndex === 0){
-    cam.position.copy(state.pos).add(new THREE.Vector3(0, 6, -18).applyAxisAngle(new THREE.Vector3(0,1,0), state.heading));
-    cam.lookAt(state.pos);
-  }else if(camIndex === 1){
-    cam.position.copy(state.pos);
-    cam.rotation.order = "YXZ";
-    cam.rotation.y = state.heading;
-    cam.rotation.x = state.pitch;
-  }else if(camIndex === 2){
-    cam.position.set(state.pos.x, state.pos.y + 120, state.pos.z);
-    cam.lookAt(state.pos);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  document.body.appendChild(renderer.domElement);
+
+  // 简易后处理
+  const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight);
+  const postMat = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: {value: renderTarget.texture} },
+    vertexShader: postVertex,
+    fragmentShader: postFragment
+  });
+  const postQuad = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    postMat
+  );
+  const postScene = new THREE.Scene();
+  const postCam = new THREE.OrthographicCamera(-1,1,-1,1,0,1);
+  postScene.add(postQuad);
+
+  // 光源
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+  dirLight.position.set(80, 120, 60);
+  scene.add(dirLight);
+  scene.add(new THREE.AmbientLight(0xaaaaaa, 0.45));
+
+  // 天空球
+  const skyGeo = new THREE.SphereGeometry(900, 32, 32);
+  const skyMat = new THREE.MeshBasicMaterial({color:0x87ceeb, side:THREE.BackSide});
+  sky = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(sky);
+
+  // 起伏地形
+  const groundGeo = new THREE.PlaneGeometry(2000,2000,64,64);
+  const posArr = groundGeo.attributes.position.array;
+  for(let i=0;i<posArr.length;i+=3){
+    const x = posArr[i];
+    const z = posArr[i+2];
+    posArr[i+1] = Math.sin(x*0.012)*Math.cos(z*0.012)*14;
   }
-}
-function animate(){
-  requestAnimationFrame(animate);
-  const elapsed = Math.floor((Date.now() - stat.startTime) / 1000);
-  if(keys["w"]) state.baseSpeed += 0.2;
-  if(keys["s"]) state.baseSpeed -= 0.2;
-  state.baseSpeed = THREE.MathUtils.clamp(state.baseSpeed, 10, 120);
-  state.speed = state.boost ? state.baseSpeed * 1.8 : state.baseSpeed;
-  if(state.speed > stat.maxSpeed) stat.maxSpeed = state.speed;
-  state.heading += mouseX * 0.02;
-  state.pitch += mouseY * 0.02;
-  state.roll += (mouseX * -0.03 - state.roll * 0.08);
-  state.pitch = THREE.MathUtils.clamp(state.pitch, -0.4, 0.4);
-  const forward = new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0), state.heading);
-  state.pos.add(forward.multiplyScalar(state.speed * 0.08));
-  plane.position.copy(state.pos);
-  plane.rotation.order = "YXZ";
-  plane.rotation.y = state.heading;
-  plane.rotation.x = state.pitch;
-  plane.rotation.z = state.roll;
-  updateCamera();
-  renderer.render(scene, cameras[camIndex]);
-  document.querySelector("#hud > div:nth-child(2)").innerText = "SPD: " + state.speed.toFixed(0) + " kt";
-  document.querySelector("#hud > div:nth-child(3)").innerText = "ALT: " + state.pos.y.toFixed(0) + " m";
-  document.querySelector("#hud > div:nth-child(4)").innerText = "HDG: " + ((state.heading * 180 / Math.PI) % 360).toFixed(0) + " °";
-  document.querySelector("#stat > div:nth-child(1)").innerText = "飞行时长：" + elapsed + " s";
-  document.querySelector("#stat > div:nth-child(2)").innerText = "最高速度：" + stat.maxSpeed.toFixed(0) + " kt";
-}
-document.getElementById("startHint").onclick = () => {
-  document.getElementById("startHint").style.display = "none";
-  stat.startTime = Date.now();
-};
+  groundGeo.computeVertexNormals();
+  const groundMat = new THREE.MeshStandardMaterial({color:0x224422, roughness:0.9});
+  ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -80;
+  scene.add(ground);
+
+  // 云层
+  for(let i=0;i<12;i++){
+    const cGeo = new THREE.SphereGeometry(12 + Math.random()*18, 12, 8);
+    const cMat = new THREE.MeshStandardMaterial({color:0xffffff, transparent:true, opacity:0.7, roughness:1});
+    const cloud = new THREE.Mesh(cGeo, cMat);
+    cloud.position.set(
+      (Math.random()-0.5)*1200,
+      80 + Math.random()*60,
+      (Math.random()-0.5)*1200
+    );
+    cloud.userData.speed = 0.01 + Math.random()*0.02;
+    scene.add(cloud);
+    clouds.push(cloud);
+  }
+
+  // 飞机
+  const planeGeo = new THREE.ConeGeometry(2.2, 7, 8);
+  const planeMat = new THREE.MeshStandardMaterial({
+    color:0x4488ff, metalness:0.4, roughness:0.6, emissive:0x112244, emissiveIntensity:0.25
+  });
+  plane = new THREE.Mesh(planeGeo, planeMat);
+  plane.rotation.x = Math.PI / 2;
+  scene.add(plane);
+
+  // 输入监听
+  window.addEventListener("keydown", e=>{
+    keys[e.key.toLowerCase()] = true;
+    if(e.key === " "){
+      camIdx = (camIdx + 1) % 3;
+    }
+  });
+  window.addEventListener("keyup", e=>keys[e.key.toLowerCase()]=false);
+  window.addEventListener("mousemove", e=>{
+    mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+    mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+  });
+  window.addEventListener("mousedown", ()=>state.boost=true);
+  window.addEventListener("mouseup", ()=>state.boost=false);
+  window.addEventListener("resize", onResize);
+
+  document.getElementById("startHint").onclick = ()=>{
+    document.getElementById("startHint").style.display = "none";
+    state.startTime = Date.now();
+  };
+
+  function onResize(){
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  function animate(){
+    requestAnimationFrame(animate);
+    if(!state.startTime){
+      renderer.render(scene, camera);
+      return;
+    }
+    // 速度控制
+    if(keys["w"]) state.baseSpeed += 0.25;
+    if(keys["s"]) state.baseSpeed -= 0.25;
+    state.baseSpeed = THREE.MathUtils.clamp(state.baseSpeed, 10, 120);
+    state.speed = state.boost ? state.baseSpeed * 1.8 : state.baseSpeed;
+    if(state.speed > state.maxSpeed) state.maxSpeed = state.speed;
+
+    // 姿态
+    state.yaw += mouseX * 0.008;
+    state.pitch += -mouseY * 0.008;
+    state.roll += (mouseX * -0.012);
+    state.pitch = THREE.MathUtils.clamp(state.pitch, -0.35, 0.35);
+
+    // 移动
+    const forward = new THREE.Vector3(0,0,-1);
+    forward.applyEuler(new THREE.Euler(state.pitch, state.yaw, state.roll));
+    state.pos.addScaledVector(forward, state.speed * 0.08);
+
+    plane.position.copy(state.pos);
+    plane.rotation.set(state.pitch, state.yaw, state.roll);
+
+    // 相机切换
+    if(camIdx === 0){
+      const offset = new THREE.Vector3(0, 4, 18);
+      offset.applyEuler(new THREE.Euler(state.pitch, state.yaw, state.roll));
+      camera.position.copy(state.pos).add(offset);
+      camera.lookAt(state.pos);
+    }else if(camIdx === 1){
+      camera.position.copy(state.pos);
+      camera.rotation.set(state.pitch, state.yaw, state.roll);
+    }else if(camIdx === 2){
+      camera.position.set(state.pos.x, state.pos.y + 120, state.pos.z);
+      camera.lookAt(state.pos);
+    }
+
+    // 云层漂移
+    clouds.forEach(c=>{
+      c.position.x += c.userData.speed;
+      if(c.position.x > 600) c.position.x = -600;
+    });
+
+    // HUD
+    const sec = Math.floor((Date.now() - state.startTime)/1000);
+    document.querySelector("#hud > div:nth-child(1)").innerText = "视角：" + camModes[camIdx];
+    document.querySelector("#hud > div:nth-child(2)").innerText = "速度：" + state.speed.toFixed(0) + " kt";
+    document.querySelector("#hud > div:nth-child(3)").innerText = "高度：" + state.pos.y.toFixed(0) + " m";
+    document.querySelector("#hud > div:nth-child(4)").innerText = "航向：" + ((state.yaw * 180 / Math.PI) % 360).toFixed(0) + "°";
+    document.querySelector("#stat > div:nth-child(1)").innerText = "飞行时长：" + sec + " s";
+    document.querySelector("#stat > div:nth-child(2)").innerText = "最高速度：" + state.maxSpeed.toFixed(0) + " kt";
+
+    renderer.render(scene, camera);
+  }
   animate();
+}
+
+// 加载兜底
+const script = document.createElement("script");
+script.onload = init;
+script.onerror = ()=>{
+  alert("three.min.js 加载失败，请确认该文件和 index.html 在同一个目录");
+};
+script.src = "./three.min.js";
+document.head.appendChild(script);
 </script>
 </body>
 </html>

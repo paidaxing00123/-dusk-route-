@@ -24,10 +24,10 @@ canvas{display:block}
 <div>飞行时长：0 s</div>
 <div>最高速度：0 kt</div>
 </div>
-<div id="tip">空格切换视角 | W/S 调速 | 鼠标控制俯仰转向 | 左键增压加速 | 双击左键桶滚</div>
+<div id="tip">空格切换视角 | W/S 调速 | 鼠标控制俯仰转向 | 左键增压加速</div>
 <div id="startHint">点击开始飞行</div>
 
-<script src="./three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>
 // 简易后处理着色器（胶片雾感）
 const postVertex = `
@@ -48,7 +48,7 @@ void main(){
 }
 `;
 
-let scene, camera, renderer, composer;
+let scene, camera, renderer;
 let plane, ground, sky, clouds = [];
 const state = {
   speed: 30,
@@ -75,21 +75,6 @@ function init(){
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   document.body.appendChild(renderer.domElement);
-
-  // 简易后处理
-  const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight);
-  const postMat = new THREE.ShaderMaterial({
-    uniforms: { tDiffuse: {value: renderTarget.texture} },
-    vertexShader: postVertex,
-    fragmentShader: postFragment
-  });
-  const postQuad = new THREE.Mesh(
-    new THREE.PlaneGeometry(2, 2),
-    postMat
-  );
-  const postScene = new THREE.Scene();
-  const postCam = new THREE.OrthographicCamera(-1,1,-1,1,0,1);
-  postScene.add(postQuad);
 
   // 光源
   const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -230,13 +215,12 @@ function init(){
   animate();
 }
 
-// 加载兜底
 const script = document.createElement("script");
 script.onload = init;
 script.onerror = ()=>{
-  alert("three.min.js 加载失败，请确认该文件和 index.html 在同一个目录");
+  alert("three.js 在线资源加载失败，请检查网络");
 };
-script.src = "./three.min.js";
+script.src = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js";
 document.head.appendChild(script);
 </script>
 </body>

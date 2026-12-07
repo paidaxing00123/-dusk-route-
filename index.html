@@ -7,6 +7,7 @@
 *{margin:0;padding:0;box-sizing:border-box}
 body{overflow:hidden;background:#000;color:#fff;font-family:system-ui}
 #hud{position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.6);padding:8px;font-size:13px;z-index:10}
+#stat{position:absolute;top:10px;right:10px;background:rgba(0,0,0,0.6);padding:8px;font-size:13px;z-index:10}
 #tip{position:absolute;bottom:8px;left:8px;font-size:12px;opacity:0.7}
 canvas{display:block}
 </style>
@@ -17,6 +18,10 @@ canvas{display:block}
 <div>SPD: 0 kt</div>
 <div>ALT: 0 m</div>
 <div>HDG: 0 °</div>
+</div>
+<div id="stat">
+<div>飞行时长：0 s</div>
+<div>最高速度：0 kt</div>
 </div>
 <div id="tip">H 帮助 | 空格 切视角 | 左键按住 加速 / 单击 桶滚 | W/S 调速</div>
 
@@ -82,6 +87,10 @@ const state = {
   pos: new THREE.Vector3(0, 20, 0),
   heading: 0
 };
+const stat = {
+  startTime: Date.now(),
+  maxSpeed: 0
+};
 const keys = {};
 let mouseX = 0, mouseY = 0;
 let clickTimer = 0;
@@ -134,10 +143,13 @@ function updateCamera(){
 
 function animate(){
   requestAnimationFrame(animate);
+  const elapsed = Math.floor((Date.now() - stat.startTime) / 1000);
+
   if(keys["w"]) state.baseSpeed += 0.2;
   if(keys["s"]) state.baseSpeed -= 0.2;
   state.baseSpeed = THREE.MathUtils.clamp(state.baseSpeed, 10, 120);
   state.speed = state.boost ? state.baseSpeed * 1.8 : state.baseSpeed;
+  if(state.speed > stat.maxSpeed) stat.maxSpeed = state.speed;
 
   state.heading += mouseX * 0.02;
   state.pitch += mouseY * 0.02;
@@ -158,6 +170,8 @@ function animate(){
   document.querySelector("#hud > div:nth-child(2)").innerText = "SPD: " + state.speed.toFixed(0) + " kt";
   document.querySelector("#hud > div:nth-child(3)").innerText = "ALT: " + state.pos.y.toFixed(0) + " m";
   document.querySelector("#hud > div:nth-child(4)").innerText = "HDG: " + ((state.heading * 180 / Math.PI) % 360).toFixed(0) + " °";
+  document.querySelector("#stat > div:nth-child(1)").innerText = "飞行时长：" + elapsed + " s";
+  document.querySelector("#stat > div:nth-child(2)").innerText = "最高速度：" + stat.maxSpeed.toFixed(0) + " kt";
 }
 animate();
 </script>

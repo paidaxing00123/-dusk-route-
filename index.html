@@ -24,7 +24,6 @@ canvas{display:block}
 <div>最高速度：0 kt</div>
 </div>
 <div id="tip">H 帮助 | 空格 切视角 | 左键按住 加速 / 单击 桶滚 | W/S 调速</div>
-
 <script src="https://registry.npmmirror.com/three/0.160.0/files/build/three.min.js"></script>
 <script>
 const scene = new THREE.Scene();
@@ -33,7 +32,6 @@ const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 document.body.appendChild(renderer.domElement);
-
 const cameras = [];
 const camFollow = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 5000);
 cameras.push(camFollow);
@@ -43,26 +41,28 @@ const camTop = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerH
 cameras.push(camTop);
 let camIndex = 0;
 const camNameList = ["追尾", "座舱", "俯视"];
-
 const ambient = new THREE.AmbientLight(0xffffff, 0.6);
 scene.add(ambient);
 const dirLight = new THREE.DirectionalLight(0xfff8dd, 0.9);
 dirLight.position.set(120, 200, 80);
 scene.add(dirLight);
-
 const planeGeo = new THREE.ConeGeometry(1, 4, 8);
-const planeMat = new THREE.MeshStandardMaterial({color:0x4488ff, metalness:0.2, roughness:0.8});
+const planeMat = new THREE.MeshStandardMaterial({
+  color: 0x4488ff,
+  metalness: 0.4,
+  roughness: 0.6,
+  emissive: 0x112244,
+  emissiveIntensity: 0.2
+});
 const plane = new THREE.Mesh(planeGeo, planeMat);
 plane.rotation.x = Math.PI / 2;
 scene.add(plane);
-
 const groundGeo = new THREE.PlaneGeometry(2000,2000,64,64);
 const groundMat = new THREE.MeshStandardMaterial({color:0x224422});
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -80;
 scene.add(ground);
-
 const cloudGroup = new THREE.Group();
 for(let i=0;i<20;i++){
   const cGeo = new THREE.SphereGeometry(12+Math.random()*18, 8,6);
@@ -76,7 +76,6 @@ for(let i=0;i<20;i++){
   cloudGroup.add(cloud);
 }
 scene.add(cloudGroup);
-
 const state = {
   speed: 30,
   baseSpeed: 30,
@@ -94,7 +93,6 @@ const stat = {
 const keys = {};
 let mouseX = 0, mouseY = 0;
 let clickTimer = 0;
-
 window.addEventListener("keydown",e=>{
   keys[e.key.toLowerCase()] = true;
   if(e.key === " "){
@@ -124,7 +122,6 @@ window.addEventListener("resize",()=>{
   })
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
-
 function updateCamera(){
   const cam = cameras[camIndex];
   if(camIndex === 0){
@@ -140,22 +137,18 @@ function updateCamera(){
     cam.lookAt(state.pos);
   }
 }
-
 function animate(){
   requestAnimationFrame(animate);
   const elapsed = Math.floor((Date.now() - stat.startTime) / 1000);
-
   if(keys["w"]) state.baseSpeed += 0.2;
   if(keys["s"]) state.baseSpeed -= 0.2;
   state.baseSpeed = THREE.MathUtils.clamp(state.baseSpeed, 10, 120);
   state.speed = state.boost ? state.baseSpeed * 1.8 : state.baseSpeed;
   if(state.speed > stat.maxSpeed) stat.maxSpeed = state.speed;
-
   state.heading += mouseX * 0.02;
   state.pitch += mouseY * 0.02;
   state.roll += (mouseX * -0.03 - state.roll * 0.08);
   state.pitch = THREE.MathUtils.clamp(state.pitch, -0.4, 0.4);
-
   const forward = new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0), state.heading);
   state.pos.add(forward.multiplyScalar(state.speed * 0.08));
   plane.position.copy(state.pos);
@@ -163,10 +156,8 @@ function animate(){
   plane.rotation.y = state.heading;
   plane.rotation.x = state.pitch;
   plane.rotation.z = state.roll;
-
   updateCamera();
   renderer.render(scene, cameras[camIndex]);
-
   document.querySelector("#hud > div:nth-child(2)").innerText = "SPD: " + state.speed.toFixed(0) + " kt";
   document.querySelector("#hud > div:nth-child(3)").innerText = "ALT: " + state.pos.y.toFixed(0) + " m";
   document.querySelector("#hud > div:nth-child(4)").innerText = "HDG: " + ((state.heading * 180 / Math.PI) % 360).toFixed(0) + " °";

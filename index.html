@@ -391,7 +391,7 @@ function buildTerrain() {
         brick = new THREE.Color(0xb96a4f), ochre = new THREE.Color(0xcd8a5c),
         moss = new THREE.Color(0x6f8a55), mossDeep = new THREE.Color(0x4f6d48),
         earth = new THREE.Color(0x8f6649),
-        rock = new THREE.Color(0x8a7f88), rockLight = new THREE.Color(0xa89ba4),
+        rock = new THREE.Color(0x9c8fa8), rockLight = new THREE.Color(0xb6a9c0),
         snow = new THREE.Color(0xf3eee6);
 
   for (let i = 0; i < pos.count; i++) {
@@ -416,8 +416,8 @@ function buildTerrain() {
     if (h < -4.5) col = deepSea;
     else if (h < -2.2) col = deepSea.clone().lerp(sea, 0.55 + n1 * 0.3);
     else if (h < -0.6) col = sea.clone().lerp(seaLight, 0.4 + n3 * 0.25);
-    else if (h < 0.5) col = n2 > 0.55 ? foam : shore;
-    else if (h < 2.0) col = shore.clone().lerp(h > 1.3 ? brick : mossDeep, 0.5);
+    else if (h < 0.9) col = n2 > 0.55 ? foam : shore;
+    else if (h < 2.6) col = shore.clone().lerp(h > 1.8 ? brick : mossDeep, 0.5);
     else {
       // 陆地：分形噪声决定"暖土"与"苔绿"的成片分布，边界柔和
       const warm = ochre.clone().lerp(brick, 0.34 + fB * 0.28);
@@ -660,84 +660,169 @@ function buildTerrain() {
     }
   }
 
-  const palette = [0x5a6b52, 0x6f6350, 0x615a70, 0x5b6b5c];
+  const palette = [0x6b6478, 0x7b6b78, 0x6f6a80, 0x5f6570];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
-    const r = 660 + Math.random() * 90;
+    const r = 520 + Math.random() * 80;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.8,
-      440, 4, 130, 118, palette[i % palette.length], false, 40);
+      440, 4, 130, 156, palette[i % palette.length], true, 40);
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.random() * 0.5;
-    const r = 920 + Math.random() * 90;
+    const r = 820 + Math.random() * 90;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.9,
-      540, 5, 125, 132, palette[(i + 1) % palette.length], i % 2 === 0, 18);
+      540, 5, 125, 182, palette[(i + 1) % palette.length], true, 18);
   }
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
-    const r = 1180 + Math.random() * 160;
+    const r = 1100 + Math.random() * 160;
     makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 1.1,
-      640, 6, 140, 148, 0x7a7288, true, 0);
+      640, 6, 140, 214, 0x7a7288, true, 0);
   }
 }
 buildTerrain();
 
-// ---------- 漂浮低多边形云：多层团块 + 平底积云 ----------
+// ---------- 体积感低多边形云：分层云带 + 底部粉紫阴影 + 顶部亮边 ----------
 const clouds = [];
-const cloudMat = new THREE.MeshLambertMaterial({ color: 0xfdf2ec, emissive: 0x4a4048 });
-const cloudMatDim = new THREE.MeshLambertMaterial({ color: 0xe9d6d9, emissive: 0x453c44 });
 
-const cloudGeo = new THREE.SphereGeometry(1, 7, 5);
+// 单个云团：顶点扰动（去圆感）+ 顶点色（底暗顶亮）
+function makeCloudPuff(seed, tone) {
+  const g = new THREE.SphereGeometry(1, 9, 6).toNonIndexed();
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const n = 1 + noise2(vx * 2.4 + seed, vz * 2.4 - seed) * 0.13
+                  + noise2(vy * 2.8 + seed * 1.7, vx * 1.9) * 0.07;
+    p.setXYZ(i, vx * n, vy * n, vz * n);
+  }
+  g.computeVertexNormals();
+  const cBot = new THREE.Color(0xbaa3b2);   // 背光底面：粉紫
+  const cMid = new THREE.Color(0xf2e1dc);   // 云身：暖白
+  const cTop = new THREE.Color(0xffffff);   // 迎光顶面：亮白
+  const col = new THREE.Color();
+  const arr = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const t = THREE.MathUtils.clamp((p.getY(i) + 0.30) / 1.02, 0, 1);
+    col.copy(cBot).lerp(cMid, Math.min(1, t * 1.4));
+    if (t > 0.60) col.lerp(cTop, (t - 0.60) / 0.40);
+    // 逐顶点细色差，模拟像素颗粒
+    const v = 0.955 + noise2(p.getX(i) * 3.1 + seed, p.getZ(i) * 3.1) * 0.085;
+    col.multiplyScalar(v * tone);
+    arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+const puffBright = makeCloudPuff(1.7, 1.06);
+const puffMid    = makeCloudPuff(5.2, 0.96);
+const puffDark   = makeCloudPuff(9.4, 0.88);
 
-function makeCloud(x, y, z, s) {
+function puffAt(src, sxx, syy, szz, dx, dy, dz) {
+  const g = src.clone();
+  g.scale(sxx, syy, szz);
+  g.translate(dx, dy, dz);
+  return g;
+}
+
+function makeCloud(x, y, z, s, kind) {
+  const parts = [];
+  const belt = kind === 'thin';                       // 高空薄层云
+  const wide = kind === 'wide';                       // 巨型层云带
+  const rows = belt ? 2 : (wide ? 3 : 3);
+  const len = belt ? 4.0 : (wide ? 4.2 : 3.6);
+  for (let row = 0; row < rows; row++) {
+    const rt = rows === 1 ? 0 : row / (rows - 1);
+    const n = belt ? 9 + Math.floor(Math.random() * 4) : 7 + Math.floor(Math.random() * 4);
+    // 压低层数高度、压扁每块云：整体更接近天空中一缕缕的薄云，而非厚云团
+    const rowY = s * (belt ? rt * 0.08 : (wide ? rt * 0.08 : rt * 0.09));
+    const flatY = belt ? 0.14 : (wide ? 0.28 : 0.34);
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : i / (n - 1) - 0.5;
+      const prof = Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(t) * 1.85, 2.0)));
+      const bell = 1.0 - rt * 0.40 + Math.sin(rt * Math.PI) * 0.10;   // 底层最宽，向上收窄
+      const shrink = bell * (1 + (Math.random() - 0.5) * 0.10);
+      const r = s * (belt ? 0.16 : 0.18 + prof * 0.38) * (0.80 + Math.random() * 0.42) * (1 - rt * 0.10);
+      const px = t * s * len * shrink + (Math.random() - 0.5) * s * (wide ? 0.34 : 0.22) + rt * s * 0.06;
+      const pz = (Math.random() - 0.5) * s * (belt ? 0.34 : 0.40) * (1 - rt * 0.30);
+      const py = rowY + (Math.random() - 0.5) * s * (row === 0 ? 0.13 : 0.07);
+      const geo = row === 0 ? puffDark : (row === 1 ? puffMid : puffBright);
+      parts.push(puffAt(geo, r, r * flatY, r * (0.82 + Math.random() * 0.20), px, py, pz));
+    }
+  }
+  // 边缘碎块：沿轮廓撒小球，破掉光滑蛋形
+  if (!belt) {
+    const rim = 8 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < rim; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = s * (0.55 + Math.random() * 0.55);
+      const hgt = s * (0.06 + Math.random() * 0.26);
+      const r = s * (0.06 + Math.random() * 0.09);
+      parts.push(puffAt(i % 2 ? puffMid : puffDark, r, r * 0.86, r * 0.9,
+        Math.cos(a) * rr * 1.35, hgt - s * 0.03, Math.sin(a) * rr * 0.62));
+    }
+  }
+  // 顶部蓬松小团
+  if (!belt) {
+    for (let i = 0; i < 4; i++) {
+      const r = s * (0.13 + Math.random() * 0.12);
+      parts.push(puffAt(puffBright, r, r * 0.78, r * 0.86,
+        (Math.random() - 0.5) * s * 1.1, s * (0.30 + Math.random() * 0.10), (Math.random() - 0.5) * s * 0.45));
+    }
+  }
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, opacity: 1,
+    depthWrite: true, emissive: 0x69585f, flatShading: true
+  });
+  const mesh = new THREE.Mesh(mergeGeos(parts), mat);
   const g = new THREE.Group();
-  // 每朵云独享一份材质，穿云时才能只让这朵变透明
-  const matA = cloudMat.clone();
-  const matB = cloudMatDim.clone();
-  [matA, matB].forEach(m => { m.transparent = true; m.opacity = 1; m.depthWrite = false; });
-  const n = 9 + Math.floor(Math.random() * 5);
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1) - 0.5;                                 // -0.5 ~ 0.5 沿长轴
-    const prof = Math.sqrt(Math.max(0.06, 1 - Math.pow(Math.abs(t) * 1.9, 1.9)));
-    const r = s * (0.22 + prof * 0.52) * (0.82 + Math.random() * 0.34);
-    const m = new THREE.Mesh(cloudGeo, Math.random() > 0.78 ? matB : matA);
-    m.position.set(t * s * 2.15 + (Math.random() - 0.5) * s * 0.34,
-                   prof * s * 0.16 + (Math.random() - 0.4) * s * 0.12,
-                   (Math.random() - 0.5) * s * 0.7);
-    m.scale.set(r, r * (0.66 + Math.random() * 0.18), r * (0.8 + Math.random() * 0.2));
-    g.add(m);
-  }
-  // 顶部补两团小的，增加蓬松感
-  for (let i = 0; i < 2; i++) {
-    const r = s * (0.2 + Math.random() * 0.16);
-    const m = new THREE.Mesh(cloudGeo, matA);
-    m.position.set((Math.random() - 0.5) * s * 0.9, s * (0.2 + Math.random() * 0.12), (Math.random() - 0.5) * s * 0.5);
-    m.scale.set(r, r * 0.8, r * 0.85);
-    g.add(m);
-  }
-  g.scale.set(1, 0.9 + Math.random() * 0.16, 1);
+  g.add(mesh);
+  g.scale.set(1, belt ? 1 : 0.94 + Math.random() * 0.14, 1);
   g.position.set(x, y, z);
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = (Math.random() - 0.5) * 0.9;
+  g.rotation.z = (Math.random() - 0.5) * 0.08;
   g.userData.speed = 2 + Math.random() * 3;
   g.userData.baseY = y;
   g.userData.phase = Math.random() * Math.PI * 2;
-  g.userData.mats = [matA, matB];
-  g.userData.fade = 1;                       // 当前透明度（1 = 全不透明）
-  g.userData.size = s;                       // 用于穿云检测的尺度
+  g.userData.mats = [mat];
+  g.userData.fade = 1;
+  g.userData.size = s;
   scene.add(g); clouds.push(g);
   return g;
 }
 
-for (let i = 0; i < 42; i++) {
-  const layer = i % 3;                                  // 低 / 中 / 高 三层
-  const y = layer === 0 ? 130 + Math.random() * 30
-          : layer === 1 ? 195 + Math.random() * 45
-          : 290 + Math.random() * 70;
-  const s = layer === 0 ? 13 + Math.random() * 9
-          : layer === 1 ? 19 + Math.random() * 11
-          : 26 + Math.random() * 14;
-  makeCloud((Math.random() - 0.5) * 1750, y, (Math.random() - 0.5) * 1550, s);
+// 分层分布：低空也铺云，任何高度巡航都能看见云
+const cloudPlan = [
+  { n: 7,  yMin: 26,  yMax: 80,  sMin: 22, sMax: 34, span: 1300, thin: false }, // 贴地低云
+  { n: 5,  yMin: 90,  yMax: 152, sMin: 26, sMax: 40, span: 1500, thin: false },
+  { n: 4,  yMin: 205, yMax: 300, sMin: 30, sMax: 44, span: 1750, thin: false },
+  { n: 4,  yMin: 400, yMax: 490, sMin: 44, sMax: 70, span: 1850, thin: true },
+  { n: 3,  yMin: 96,  yMax: 150, sMin: 46, sMax: 68, span: 1650, wide: true }
+];
+// 低空云街：成排铺开，平飞时一路都有云从身边掠过
+for (let lane = 0; lane < 3; lane++) {
+  const ang = lane % 2 ? Math.random() * 0.5 - 0.25 + Math.PI : Math.random() * 0.5 - 0.25;
+  const off = 150 + lane * 190;
+  const cx = Math.sin(ang) * off, cz = -Math.cos(ang) * off;      // 沿航向铺在前方
+  const px = -Math.cos(ang), pz = -Math.sin(ang);                 // 云街延伸方向
+  const n = 4 + Math.floor(Math.random() * 3);
+  for (let k = 0; k < n; k++) {
+    const d = (k - n / 2) * (170 + Math.random() * 70);
+    makeCloud(cx + px * d + (Math.random() - 0.5) * 90,
+              34 + Math.random() * 42,
+              cz + pz * d + (Math.random() - 0.5) * 90,
+              20 + Math.random() * 16);
+  }
 }
+
+cloudPlan.forEach(pl => {
+  for (let i = 0; i < pl.n; i++) {
+    const y = pl.yMin + Math.random() * (pl.yMax - pl.yMin);
+    const s = pl.sMin + Math.random() * (pl.sMax - pl.sMin);
+    makeCloud((Math.random() - 0.5) * pl.span, y, (Math.random() - 0.5) * pl.span * 0.9,
+      s, pl.thin ? 'thin' : (pl.wide ? 'wide' : null));
+  }
+});
+
 
 // ---------- 飞机 ----------
 function buildJet() {
@@ -793,12 +878,19 @@ const jet = buildJet();
 jet.position.set(0, 40, 0);
 scene.add(jet);
 
-// ---------- 机尾白色航迹 ----------
-const trailPts = [];
-const trailGeo = new THREE.BufferGeometry();
-const trailMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, transparent: true, opacity: 0.65, depthWrite: false, sizeAttenuation: true });
-const trailPoints = new THREE.Points(trailGeo, trailMat);
-scene.add(trailPoints);
+// ---------- 机尾白色航迹（双发连续白烟）----------
+const TRAIL_MAX = 90;
+const trailPtsL = [], trailPtsR = [];
+const trailMatL = new THREE.LineBasicMaterial({ color: 0xfdfbf6, transparent: true, opacity: 0.62, depthWrite: false });
+const trailGeoObjL = new THREE.BufferGeometry();
+const trailGeoObjR = new THREE.BufferGeometry();
+const trailLineL = new THREE.Line(trailGeoObjL, trailMatL);
+const trailLineR = new THREE.Line(trailGeoObjR, trailMatL.clone());
+trailLineL.frustumCulled = false;
+trailLineR.frustumCulled = false;
+trailLineL.renderOrder = 2;
+trailLineR.renderOrder = 2;
+scene.add(trailLineL); scene.add(trailLineR);
 let trailTimer = 0;
 
 // ---------- 飞行状态 ----------
@@ -1338,7 +1430,8 @@ function updateCamera(dt) {
     camera.position.copy(p).add(new THREE.Vector3(0, 0.46, -0.62).applyQuaternion(jet.quaternion));
     camera.quaternion.copy(jet.quaternion);
   } else {
-    camPos.lerp(new THREE.Vector3(p.x, 120, p.z + 0.01), 1 - Math.pow(0.01, dt));
+    // 俯视地图视角：相机始终悬在飞机正上方固定高度，飞机爬升相机同步上升
+    camPos.lerp(new THREE.Vector3(p.x, p.y + 90, p.z + 0.01), 1 - Math.pow(0.01, dt));
     camera.position.copy(camPos);
     camera.lookAt(p);
   }
@@ -1441,6 +1534,20 @@ let waterMat = null;
         float spark = sin(vWorld.x * 0.9 + uTime * 1.7) * sin(vWorld.z * 0.8 - uTime * 1.3);
         col += uSun * max(0.0, spark) * 0.06 * (0.4 + fres);
 
+        // 横向波纹短线：细长的小横杠，随浪缓慢平移
+        float cellY = vWorld.z * 0.85;
+        float rowN = floor(cellY);
+        float fracY = fract(cellY);
+        float offX = fract(sin(rowN * 12.9898) * 43758.5453) * 1.6;
+        float cellX = vWorld.x * 0.30 + offX + uTime * 0.03 + sin(rowN * 3.1) * 0.25;
+        float fx = fract(cellX);
+        float dash = smoothstep(0.08, 0.22, fx) * (1.0 - smoothstep(0.40, 0.56, fx));
+        dash *= smoothstep(0.38, 0.46, fracY) * (1.0 - smoothstep(0.54, 0.64, fracY));
+        // 远处淡出，避免小横杠闪烁
+        float wDist = length(vWorld.xz - cameraPosition.xz);
+        dash *= 1.0 - smoothstep(300.0, 700.0, wDist);
+        col = mix(col, vec3(0.80, 0.91, 0.93), dash * 0.38);
+
         // 距离雾，和大场景保持一致
         float d = length(cameraPosition - vWorld);
         col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, d));
@@ -1482,11 +1589,11 @@ function animate() {
     const S = c.userData.size;
     const ex = lx / (S * 2.05), ey = dy / (S * 0.6), ez = lz / (S * 0.92);
     const inside = ex * ex + ey * ey + ez * ez < 0.8;   // 真正钻进云团内部才淡出
-    const target = inside ? 0.16 : 1;
-    c.userData.fade += (target - c.userData.fade) * Math.min(1, dt * 5);
+    let target = inside ? 0.06 : 1;
+    if (state.camMode === 2) target = 0.02;             // 俯视地图视角：云几乎不显示，避免糊住地面
+    c.userData.fade += (target - c.userData.fade) * Math.min(1, dt * 7);
     const f = c.userData.fade;
-    c.userData.mats[0].opacity = f;
-    c.userData.mats[1].opacity = f;
+    c.userData.mats.forEach(m => { m.opacity = f; });
   });
 
   if (state.started) {
@@ -1519,14 +1626,17 @@ function animate() {
       f.material.opacity = 0.6 + Math.random() * 0.3;
     });
 
-    // 航迹采样
+    // 航迹采样：左右发动机各拖一条白烟
     trailTimer += dt;
-    if (trailTimer > 0.08) {
+    if (trailTimer > 0.035) {
       trailTimer = 0;
-      const tail = new THREE.Vector3(0, 0.1, 1.8).applyQuaternion(jet.quaternion).add(jet.position);
-      trailPts.unshift(tail);
-      if (trailPts.length > 40) trailPts.pop();
-      trailGeo.setFromPoints(trailPts);
+      [-0.42, 0.42].forEach((ex, i) => {
+        const tail = new THREE.Vector3(ex, -0.1, 2.1).applyQuaternion(jet.quaternion).add(jet.position);
+        const arr = i === 0 ? trailPtsL : trailPtsR;
+        arr.unshift(tail);
+        if (arr.length > TRAIL_MAX) arr.pop();
+        (i === 0 ? trailGeoObjL : trailGeoObjR).setFromPoints(arr);
+      });
     }
   }
 

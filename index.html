@@ -64,6 +64,13 @@ const plane = new THREE.Mesh(planeGeo, planeMat);
 plane.rotation.x = Math.PI / 2;
 scene.add(plane);
 const groundGeo = new THREE.PlaneGeometry(2000,2000,64,64);
+const positions = groundGeo.attributes.position.array;
+for(let i = 0; i < positions.length; i += 3){
+  const x = positions[i];
+  const z = positions[i + 2];
+  positions[i + 1] = Math.sin(x * 0.015) * Math.cos(z * 0.015) * 12;
+}
+groundGeo.computeVertexNormals();
 const groundMat = new THREE.MeshStandardMaterial({color:0x224422});
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.rotation.x = -Math.PI / 2;

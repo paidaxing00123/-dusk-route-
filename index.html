@@ -1070,9 +1070,14 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyQ') document.exitFullscreen && document.exitFullscreen();
 });
 
-// 桶滚
-let rollAnim = 0;
-function barrelRoll() { rollAnim = Math.PI * 2; }
+// 桶滚：左键单击触发，整圈 360°，方向跟随当前鼠标偏向
+let rollAnim = 0, rollDir = 1, rollExtra = 0, totalRoll = 0;
+function barrelRoll() {
+  if (rollAnim > 0) return;                 // 正在滚就不重复触发
+  rollAnim = Math.PI * 2;
+  rollDir = state.mx >= 0 ? -1 : 1;         // 鼠标在右就往右滚
+  rollExtra = 0;
+}
 
 // ---------- 萤火虫（温馨氛围，纯装饰） ----------
 const fireflies = [];
@@ -1244,7 +1249,7 @@ function drawCockpit() {
 
   cctx.save();
   cctx.translate(huCX, huCY);
-  cctx.rotate(state.roll || 0);
+  cctx.rotate(totalRoll || 0);
   cctx.translate(0, (state.pitch || 0) * 150 * u);
 
   // 地平线（中间留空）
@@ -1464,7 +1469,7 @@ function drawCockpit() {
       cctx.save();
       cctx.beginPath(); cctx.arc(gx, gy, r - 2 * u, 0, Math.PI * 2); cctx.clip();
       cctx.translate(gx, gy);
-      cctx.rotate(state.roll || 0);
+      cctx.rotate(totalRoll || 0);
       cctx.translate(0, (state.pitch || 0) * r * 3);
       cctx.fillStyle = '#5d9ec2'; cctx.fillRect(-r, -r * 2, r * 2, r * 2);
       cctx.fillStyle = '#8a6247'; cctx.fillRect(-r, 0, r * 2, r * 2);
@@ -1735,13 +1740,22 @@ function animate() {
   });
 
   if (state.started) {
-    state.rollTarget = state.mx * 1.15;
-    state.pitchTarget = state.my * 0.85;
+    // 鼠标在右 → 机身右压 → 向右转；鼠标在上 → 机头上抬（都是"朝光标方向飞"）
+    state.rollTarget = -state.mx * 1.15;
+    state.pitchTarget = -state.my * 0.85;
     state.roll += (state.rollTarget - state.roll) * Math.min(1, dt * 4);
     state.pitch += (state.pitchTarget - state.pitch) * Math.min(1, dt * 4);
-    if (rollAnim > 0) { rollAnim -= dt * 6; state.roll += Math.sin(rollAnim) * 0.2; }
+    // 桶滚：0.9 秒整转一圈，转完归零（2π 与 0 姿态相同，不会跳）
+    if (rollAnim > 0) {
+      const step = Math.min(rollAnim, dt * 7.0);
+      rollAnim -= step;
+      rollExtra += step * rollDir;
+      if (rollAnim <= 0) rollExtra = 0;
+    }
+    totalRoll = state.roll + rollExtra;
 
-    state.yaw -= state.roll * dt * 0.85;
+    // 压右坡度（roll 为负）→ 航向减小 → 向右转
+    state.yaw += state.roll * dt * 0.85;
     state.boost ? (state.speed += dt * 40) : (state.speed -= dt * 18);
     state.speed = Math.max(38, Math.min(state.speed, 120));
 
@@ -1749,7 +1763,7 @@ function animate() {
     state.maxSpeed = Math.max(state.maxSpeed, state.speed * 3.6);
     state.maxAlt = Math.max(state.maxAlt, jet.position.y);
 
-    jet.rotation.set(state.pitch, state.yaw, state.roll, 'YXZ');
+    jet.rotation.set(state.pitch, state.yaw, totalRoll, 'YXZ');
 
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(jet.quaternion);
     jet.position.addScaledVector(fwd, state.speed * dt);

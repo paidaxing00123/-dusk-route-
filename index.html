@@ -495,13 +495,16 @@ function buildTerrain() {
 
       void main() {
         float h = vWorld.y;
+        // 岸线距离（与 terrainH 里的 coast/shore 同一公式）：只有贴近海岸才走沙带，
+        // 否则内陆被兜底抬到 h=0.8 的平原会卡在湿沙/砖红阈值上，闪出成片横条纹
+        float shore = vWorld.x + (-vWorld.z * 0.18 - 30.0 + sin(vWorld.x * 0.02) * 34.0);
         vec3 col;
         if (h < -4.5) col = uDeepSea;
         else if (h < -1.2) col = uSea;
         else if (h < -0.08) col = uSeaLight;
-        else if (h < 0.14) col = uFoam;         // 岸线亮白浪花细线
-        else if (h < 0.40) col = uSand;         // 很窄的浅沙线
-        else if (h < 0.80) col = uWetSand;
+        else if (shore < 30.0 && h < 0.14) col = uFoam;         // 岸线亮白浪花细线
+        else if (shore < 30.0 && h < 0.40) col = uSand;         // 很窄的浅沙线
+        else if (shore < 30.0 && h < 0.80) col = uWetSand;
         else {
           float m  = fbm(vWorld.xz * 0.0080 + vec2(3.1, 8.7));    // 大尺度明暗斑
           float v  = fbm(vWorld.xz * 0.0300 + vec2(12.3, -7.1));  // 主色块（卡其斑），尺度按参考帧对齐

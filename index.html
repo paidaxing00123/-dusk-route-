@@ -72,6 +72,19 @@
   .tut-btn:disabled { opacity: .32; cursor: default; }
   .tut-btn.primary { background: #ff9955; border-color: #ff9955; color: #1a2124; font-weight: bold; }
   .tut-btn.primary:hover { background: #ffb070; border-color: #ffb070; color: #1a2124; }
+  /* ===== 退出/暂停 ===== */
+  #pause {
+    position: fixed; inset: 0; z-index: 101;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 40%, rgba(30,26,30,.80), rgba(6,8,10,.94));
+    font-family: "Courier New", monospace;
+  }
+  #pause.hidden { display: none; }
+  #pause .tut-card { width: min(440px, 86vw); }
+  #pause .tut-title { margin-bottom: 14px; }
+  .pause-rows { margin-bottom: 6px; }
+  .pause-rows .tut-row .k { flex: 0 0 96px; }
+  
   @media (max-width: 520px) {
     .tut-card { padding: 20px 18px 16px; }
     .tut-title { font-size: 19px; }
@@ -96,7 +109,7 @@
 </div>
 <div id="bottomBar" class="hud">
   <div class="keys"><span>Mouse</span> Steer &nbsp;·&nbsp; <span>Click</span> Roll &nbsp;·&nbsp; <span>Hold LMB</span> Boost &nbsp;·&nbsp; <span>F / 右键</span> Fire &nbsp;·&nbsp; <span>Space</span> Camera &nbsp;·&nbsp; <span>H</span> Help</div>
-  <div class="keys"><span id="hudSound">SOUND OFF</span> · EXIT FULLSCREEN <span>Q</span></div>
+  <div class="keys"><span id="hudSound">SOUND OFF</span> · EXIT <span>ESC</span> · FULLSCREEN <span>Q</span></div>
 </div>
 
 <!-- ===== 开局教程 ===== -->
@@ -124,6 +137,7 @@
     <div class="tut-page" data-page="2">
       <h3>03 / 键盘与视角</h3>
       <div class="tut-row"><span class="k">空格</span><span class="v">循环切换三个视角：追尾跟随 / 座舱第一人称 / 俯视地图</span></div>
+      <div class="tut-row"><span class="k">ESC</span><span class="v">退出飞行并停下：显示本次飞行记录，可继续飞或重新起飞</span></div>
       <div class="tut-row"><span class="k">M</span><span class="v">音效开关</span></div>
       <div class="tut-row"><span class="k">H</span><span class="v">随时重新打开这份教程</span></div>
       <div class="tut-row"><span class="k">Q</span><span class="v">退出全屏</span></div>
@@ -143,6 +157,26 @@
       <div class="tut-btns">
         <button class="tut-btn" id="tutPrev">上一步</button>
         <button class="tut-btn primary" id="tutNext">下一步</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="hidden">
+  <div class="tut-card">
+    <div class="tut-tag">PIXELDUSK · FLIGHT LOG</div>
+    <div class="tut-title">已退出飞行</div>
+    <div class="tut-sub">引擎已停车，飞机悬停在原地</div>
+    <div class="pause-rows">
+      <div class="tut-row"><span class="k">飞行时长</span><span class="v" id="pauseTime">00:00</span></div>
+      <div class="tut-row"><span class="k">最高速度</span><span class="v" id="pauseSpd">0 kt</span></div>
+      <div class="tut-row"><span class="k">最大高度</span><span class="v" id="pauseAlt">0 m</span></div>
+    </div>
+    <div class="tut-foot">
+      <div class="tut-dots"><i class="on"></i><i></i><i></i></div>
+      <div class="tut-btns">
+        <button class="tut-btn" id="pauseRestart">重新起飞</button>
+        <button class="tut-btn primary" id="pauseResume">继续飞行</button>
       </div>
     </div>
   </div>
@@ -1107,7 +1141,7 @@ const state = {
   yaw: 0, pitch: 0, roll: 0,
   speed: 55, boost: false,
   mx: 0, my: 0, rollTarget: 0, pitchTarget: 0,
-  camMode: 0, started: false, muted: false, firing: false,
+  camMode: 0, started: false, muted: false, firing: false, paused: false,
   t: 0, maxSpeed: 0, maxAlt: 0, flightTime: 0
 };
 const CAM_NAMES = ['CHASE · 追尾', 'COCKPIT · 座舱', 'OVERHEAD · 俯视'];
@@ -1151,6 +1185,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyM') state.muted = !state.muted;
   if (e.code === 'KeyH') openTutorial();
   if (e.code === 'KeyQ') document.exitFullscreen && document.exitFullscreen();
+  if (e.code === 'Escape') { e.preventDefault(); togglePause(); }
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyF') state.firing = false; });
 
@@ -1900,7 +1935,7 @@ function animate() {
     });
   });
 
-  if (state.started) {
+  if (state.started && !state.paused) {
     // 鼠标在右 → 机身右压 → 向右转；鼠标在上 → 机头上抬（都是"朝光标方向飞"）
     state.rollTarget = -state.mx * 1.15;
     state.pitchTarget = -state.my * 0.85;
@@ -2019,6 +2054,46 @@ btnNext.onclick = () => {
   else startGame();
 };
 renderTut();
+
+// ---------- ESC 退出飞行 / 暂停 ----------
+const pauseEl = document.getElementById('pause');
+const fmtTime = s => {
+  const m = Math.floor(s / 60), ss = Math.floor(s % 60);
+  return String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+};
+function togglePause() {
+  // 教程还在显示时按 ESC 不动游戏状态，避免误触
+  if (!state.started && !state.paused) return;
+  if (state.paused) { resumeFlight(); return; }
+  state.paused = true;
+  state.boost = false;
+  state.firing = false;
+  document.getElementById('pauseTime').textContent = fmtTime(state.flightTime);
+  document.getElementById('pauseSpd').textContent = Math.round(state.maxSpeed) + ' kt';
+  document.getElementById('pauseAlt').textContent = Math.round(state.maxAlt) + ' m';
+  pauseEl.classList.remove('hidden');
+}
+function resumeFlight() {
+  state.paused = false;
+  pauseEl.classList.add('hidden');
+  state.mx = 0; state.my = 0;
+}
+function restartFlight() {
+  // 清空子弹与爆炸碎片，飞机回到出生点重新开始
+  bullets.forEach(b => scene.remove(b)); bullets.length = 0;
+  booms.forEach(b => scene.remove(b)); booms.length = 0;
+  jet.position.set(0, 40, 0);
+  state.yaw = 0; state.pitch = 0; state.roll = 0;
+  state.mx = 0; state.my = 0;
+  state.speed = 55;
+  state.flightTime = 0; state.maxSpeed = 0; state.maxAlt = 0;
+  state.firing = false; state.boost = false;
+  trailPtsL.length = 0; trailPtsR.length = 0;
+  camPos.set(0, 50, 30);
+  resumeFlight();
+}
+document.getElementById('pauseResume').onclick = resumeFlight;
+document.getElementById('pauseRestart').onclick = restartFlight;
 
 // ---------- 自适应 ----------
 window.addEventListener('resize', () => {

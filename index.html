@@ -287,6 +287,35 @@ function fbm(x, y, oct) {
   return v / norm;
 }
 
+// ---------- 山体规划与山脚让位 ----------
+// 先把所有山体的位置定下来（MOUNTAIN_PLAN），再让地形在山脚范围内给山体让位：
+// 地形被压到锥面以下（否则地形会从山体里穿出来），锥体内部则抬到锥底圈高度（否则山脚悬空）。
+const MOUNTAIN_PLAN = [];
+function mountainClamp(x, z, h) {
+  for (let i = 0; i < MOUNTAIN_PLAN.length; i++) {
+    const m = MOUNTAIN_PLAN[i];
+    const dx = x - m.x, dz = z - m.z;
+    const d = Math.sqrt(dx * dx + dz * dz);
+    if (d > m.baseR * 2.45) continue;
+    // 还原这个方向上山脚裙边的实际半径（与 peakGeo 的噪声一致）
+    const ang = Math.atan2(dz, dx);
+    const k = 1 + Math.sin(ang * 2 + m.seed) * 0.18 + Math.sin(ang * 3.5 - m.seed * 1.7) * 0.10
+                + Math.sin(ang * 6 + m.seed * 0.6) * 0.055 + Math.sin(ang * 11 - m.seed * 0.9) * 0.03;
+    const rBase = m.baseR * 1.2 * k;
+    if (d >= rBase * 1.4) continue;
+    // 锥面保守高度：从峰顶到山脚裙边底沿拉一条直线，再打八五折留余量
+    const t = Math.max(0, (d - m.baseR * 0.02) / (rBase - m.baseR * 0.02));
+    const coneY = m.ground + m.height * (1 - 1.08 * t) * 0.85 - 1.5;
+    const target = Math.min(h, coneY);
+    if (d < rBase) h = target;
+    else {
+      const u = (d - rBase) / (rBase * 0.4);
+      h = target + (h - target) * (u * u * (3 - 2 * u));   // 山脚外一圈平滑过渡回自然地形
+    }
+  }
+  return h;
+}
+
 // ---------- 地形高度函数（JS 侧，用于防撞 / 摆放树木） ----------
 function terrainH(x, z) {
   let h = Math.sin(x * 0.012) * Math.cos(z * 0.010) * 6
@@ -307,8 +336,17 @@ function terrainH(x, z) {
   const coast = -z * 0.18 - 30 + Math.sin(x * 0.02) * 34;
   const shore = x + coast;
   if (shore < 0) h = -4 + shore * 0.06;
-  else if (shore < 70) h = Math.min(h, shore * 0.13 - 1.6);
-  else if (h < 0.8) h = 0.8;   // 内陆谷地兜底抬高，避免海面从低于海平面的洼地透出成随机蓝块   // 海岸平原缓坡入海
+  else {
+    const cap = shore * 0.13 - 1.6;
+    if (shore < 70) h = Math.min(h, cap);          // 海岸平原缓坡入海
+    // 离岸 12 以外不再低于海面：低洼处兜底抬到 1.6（海浪最高约 1.0）。
+    // 否则被水淹没的地块仍会按陆地着色并带着斑点，浪一低就从水里一阵阵透出来
+    const floor = Math.min(1.6, cap);
+    if (shore >= 12 && h < floor) h = floor;
+  }
+
+  // 山脚让位：山体规划好之后，压低山脚范围内的地形，避免地形从山体里穿出来
+  if (MOUNTAIN_PLAN.length) h = mountainClamp(x, z, h);
 
   // 地图边缘渐沉入海，避免网格边界露出硬边
   const edge = Math.min(1, (1200 - Math.max(Math.abs(x), Math.abs(z))) / 340);
@@ -410,7 +448,22 @@ function makeTree(x, z, ground, s) {
 }
 
 // ---------- 程序化地形网格（顶点色） ----------
+// 落点校验：中心 + 两圈共 17 个点都必须在陆地上。
+// 只查中心和近邻的话，物体会落在几个单位宽的小孤岛上，远处岛看不见、只剩物体悬在水面
+function landFootprint(x, z, r1, r2, minH) {
+  if (terrainH(x, z) < minH) return false;
+  for (let a = 0; a < 8; a++) {
+    const c = Math.cos(a * Math.PI / 4), s = Math.sin(a * Math.PI / 4);
+    if (terrainH(x + c * r1, z + s * r1) < minH) return false;
+    if (terrainH(x + c * r2, z + s * r2) < minH) return false;
+  }
+  return true;
+}
+
 function buildTerrain() {
+  // 先规划所有山体：地形网格要在山脚范围内给山体让位，所以必须先知道山在哪
+  planAllMountains();
+
   const SIZE = 2400, SEG = 400;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
@@ -505,6 +558,7 @@ function buildTerrain() {
         else if (shore < 30.0 && h < 0.14) col = uFoam;         // 岸线亮白浪花细线
         else if (shore < 30.0 && h < 0.40) col = uSand;         // 很窄的浅沙线
         else if (shore < 30.0 && h < 0.80) col = uWetSand;
+        else if (h < 1.20) col = uWetSand;                 // 贴近水面的低地不画陆地色块和斑点
         else {
           float m  = fbm(vWorld.xz * 0.0080 + vec2(3.1, 8.7));    // 大尺度明暗斑
           float v  = fbm(vWorld.xz * 0.0300 + vec2(12.3, -7.1));  // 主色块（卡其斑），尺度按参考帧对齐
@@ -517,9 +571,12 @@ function buildTerrain() {
             col = mix(brick, khaki, smoothstep(0.585, 0.635, v));   // 卡其斑边缘略柔
             col = mix(col, uLavender, smoothstep(0.735, 0.775, v2) * 0.85);
           }
-          // 陆地表面的细碎点：深色小树点 + 浅橙小点（远处按距离放大并淡出，避免闪烁）
-          float lod = 1.0 + vFogDepth / 110.0;
-          float fade = 1.0 - smoothstep(420.0, 820.0, vFogDepth);
+          // 陆地表面的细碎点：深色小树点 + 浅橙小点。
+          // 只画在平缓低地上（陡坡/高处不画，否则斜面上像悬在半空的碎屑），并且只在近处画，
+          // 远处不再按距离放大，避免看着像飘在空中的点
+          float flatness = smoothstep(0.90, 0.97, vNrm.y) * (1.0 - smoothstep(14.0, 22.0, h));
+          float lod = 1.0 + vFogDepth / 240.0;
+          float fade = (1.0 - smoothstep(130.0, 320.0, vFogDepth)) * flatness;
           if (fade > 0.0) {
             float d1 = speck(vWorld.xz, 2.2 * lod, 0.32, 0.078, 2.2);
             float d2 = speck(vWorld.xz + 31.7, 3.6 * lod, 0.34, 0.060, 1.0);
@@ -547,8 +604,7 @@ function buildTerrain() {
       const h = terrainH(x, z);
       // 离水面留足高度余量，检查四周地块都在岸上，剔除陡坡；雪线以上不长树
       if (h < 3.2 || h > 26) continue;
-      const hNear = Math.min(terrainH(x + 9, z), terrainH(x - 9, z), terrainH(x, z + 9), terrainH(x, z - 9));
-      if (hNear < 2.4) continue;
+      if (!landFootprint(x, z, 10, 22, 2.4)) continue;
       const dx = terrainH(x + 5, z) - terrainH(x - 5, z);
       const dz = terrainH(x, z + 5) - terrainH(x, z - 5);
       if (Math.sqrt(dx * dx + dz * dz) / 10 > 0.55) continue;
@@ -582,8 +638,7 @@ function buildTerrain() {
       const z = (Math.random() - 0.5) * SIZE * 0.9;
       const h = terrainH(x, z);
       if (h < 1.8 || h > 72) continue;
-      const hNear = Math.min(terrainH(x + 4, z), terrainH(x - 4, z), terrainH(x, z + 4), terrainH(x, z - 4));
-      if (hNear < 1.0) continue;
+      if (!landFootprint(x, z, 8, 18, 1.5)) continue;
       const dx = terrainH(x + 4, z) - terrainH(x - 4, z);
       const dz = terrainH(x, z + 4) - terrainH(x, z - 4);
       const slope = Math.sqrt(dx * dx + dz * dz) / 8;
@@ -614,8 +669,7 @@ function buildTerrain() {
     const z = (Math.random() - 0.5) * SIZE * 0.9;
     const h = terrainH(x, z);
     if (h < 2.0 || h > 26) continue;
-    const hNear = Math.min(terrainH(x + 5, z), terrainH(x - 5, z), terrainH(x, z + 5), terrainH(x, z - 5));
-    if (hNear < 1.2) continue;
+    if (!landFootprint(x, z, 10, 22, 2.0)) continue;
     const patch = fbm(x * 0.02 + 3.1, z * 0.02 - 6.4, 2);
     if (patch < 0.05) continue;
     const s = 0.7 + Math.random() * 1.0;
@@ -637,7 +691,7 @@ function buildTerrain() {
     const x = (Math.random() - 0.5) * SIZE * 0.75;
     const z = (Math.random() - 0.5) * SIZE * 0.75;
     const h = terrainH(x, z);
-    if (h < 2.5) continue;
+    if (h < 2.5 || !landFootprint(x, z, 14, 30, 2.5)) continue;
     const house = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(9, 6, 7), wallMat);
     body.position.y = 3;
@@ -683,7 +737,9 @@ function buildTerrain() {
     return g;
   }
 
-  function makeMountain(x, z, baseR, height, baseCol, treeCount, snowy) {
+  // 规划阶段：只定位置，不建网格。位置必须落在陆地上，并且和已规划的山体保持距离
+  // ——两座山重叠超过一半时，一座山会整个埋进另一座里、只露出一个尖，看起来就是穿模
+  function planMountain(x, z, baseR, height, baseCol, treeCount, snowy) {
     // 落点校验：中心与四周一圈都必须在陆地上，否则整座山会骑在海岸线上、裙边铺进海里
     const landOk = (px, pz) => {
       if (Math.hypot(px, pz) < 620) return false;          // 离出生点远一点，避免起飞就贴脸
@@ -692,20 +748,35 @@ function buildTerrain() {
         const ang = a * Math.PI / 4;
         if (terrainH(px + Math.cos(ang) * baseR * 1.25, pz + Math.sin(ang) * baseR * 1.25) < 1.5) return false;
       }
+      for (let i = 0; i < MOUNTAIN_PLAN.length; i++) {
+        const m = MOUNTAIN_PLAN[i];
+        // 山脚裙边会把底半径外扩约 1.2~1.35 倍，按外扩后的半径算，两座山最多只允许重叠一半
+        if (Math.hypot(px - m.x, pz - m.z) < (baseR + m.baseR) * 0.65) return false;
+      }
       return true;
     };
     let ground = terrainH(x, z);
     if (!landOk(x, z)) {
+      // 原位置不能放（多半是落在海里或压在别的山上）：朝内陆方向小范围挪一挪，找不到就放弃这座山
       let found = false;
       for (let k = 1; k <= 14 && !found; k++) {
-        const nx = x + k * 40;
-        if (landOk(nx, z)) { x = nx; ground = terrainH(x, z); found = true; }
+        for (let a = -1; a <= 1 && !found; a++) {
+          const ang = a * 0.9;                       // 0 = 正 +x（内陆方向），±0.9 弧度 = 左右各偏 50°
+          const nx = x + Math.cos(ang) * k * 40;
+          const nz = z + Math.sin(ang) * k * 40;
+          if (landOk(nx, nz)) { x = nx; z = nz; ground = terrainH(x, z); found = true; }
+        }
       }
       if (!found) return;
     }
     // 山体基部在海里、或本身是雪峰时，山脚不挂林带
     if (ground < 1.5 || snowy) treeCount = 0;
-    const seed = Math.random() * 10;
+    // seed 在规划阶段就定下来：地形让位要按这个 seed 还原出每个方向上山脚裙边的实际半径
+    MOUNTAIN_PLAN.push({ x, z, baseR, height, baseCol, treeCount, snowy, ground, seed: Math.random() * 10 });
+  }
+
+  function buildMountain(m) {
+    const { x, z, baseR, height, baseCol, treeCount, snowy, ground, seed } = m;
     const group = new THREE.Group();
 
     const peaks = [{ r: 1, h: 1, dx: 0, dz: 0 }];
@@ -774,39 +845,44 @@ function buildTerrain() {
   }
 
   // 山链：一串互相重叠的峰，形成连绵山脉而不是孤立的锥
-  function makeRidge(cx, cz, dir, length, count, baseR, height, baseCol, snowy, trees) {
+  function planRidge(cx, cz, dir, length, count, baseR, height, baseCol, snowy, trees) {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
       const jitter = (Math.random() - 0.5) * 0.7;
       const px = cx + Math.cos(dir + jitter) * t * length;
       const pz = cz + Math.sin(dir + jitter) * t * length;
       const k = 1 - Math.abs(t) * 0.5;
-      makeMountain(px, pz,
+      planMountain(px, pz,
         baseR * (0.7 + Math.random() * 0.55) * (0.7 + k * 0.4),
         height * k * (0.62 + Math.random() * 0.36),
         baseCol, trees, snowy);
     }
   }
 
-  const palette = [0xa79db8, 0xb0a6c0, 0x9c93ae, 0x938aa6];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
-    const r = 430 + Math.random() * 60;
-    makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.8,
-      520, 2, 150, 190, palette[i % palette.length], true, 40);
+  function planAllMountains() {
+    const palette = [0xa79db8, 0xb0a6c0, 0x9c93ae, 0x938aa6];
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.random() * 0.6;
+      const r = 430 + Math.random() * 60;
+      planRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.8,
+        520, 2, 150, 190, palette[i % palette.length], true, 40);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.random() * 0.5;
+      const r = 640 + Math.random() * 80;
+      planRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.9,
+        620, 3, 165, 230, palette[(i + 1) % palette.length], true, 18);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 880 + Math.random() * 120;
+      planRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 1.1,
+        720, 4, 180, 270, 0x9c93ae, true, 0);
+    }
   }
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + Math.random() * 0.5;
-    const r = 640 + Math.random() * 80;
-    makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 0.9,
-      620, 3, 165, 230, palette[(i + 1) % palette.length], true, 18);
-  }
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + Math.random() * 0.4;
-    const r = 880 + Math.random() * 120;
-    makeRidge(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (Math.random() - 0.5) * 1.1,
-      720, 4, 180, 270, 0x9c93ae, true, 0);
-  }
+
+  // 规划完成后统一建网格（顺序与规划一致，山体之间不再互相埋进去）
+  MOUNTAIN_PLAN.forEach(buildMountain);
 }
 buildTerrain();
 
@@ -1084,9 +1160,9 @@ function barrelRoll() {
 
 // ---------- 萤火虫（温馨氛围，纯装饰） ----------
 const fireflies = [];
-const ffGeo = new THREE.SphereGeometry(0.55, 5, 4);
+const ffGeo = new THREE.SphereGeometry(0.42, 5, 4);
 const ffMat = new THREE.MeshBasicMaterial({ color: 0xffe6a8, transparent: true, opacity: 0.95 });
-for (let i = 0; i < 90; i++) {
+for (let i = 0; i < 40; i++) {
   const f = new THREE.Mesh(ffGeo, ffMat.clone());
   const a = Math.random() * Math.PI * 2;
   const r = 40 + Math.random() * 320;
